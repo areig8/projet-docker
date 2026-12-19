@@ -1,0 +1,71 @@
+services:
+  app:
+    build: ./app
+    image: flaskr:${APP_VERSION:-1.0}
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY manquante}
+      DATABASE: /app/instance/flaskr.sqlite
+    volumes:
+      - data:/app/instance
+    networks:
+      - backend
+    restart: unless-stopped
+    command:
+      - sh
+      - -c
+      - |
+        if [ ! -f /app/instance/flaskr.sqlite ]; then
+          flask --app flaskr init-db || exit 1
+        fi
+        exec gunicorn --bind 0.0.0.0:8000 --access-logfile - --error-logfile - 'flaskr:create_app()'
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/hello')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 256m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nginx:
+    build: ./nginx
+    image: flaskr-proxy:1.0
+    ports:
+      - "127.0.0.1:8080:8080"
+    networks:
+      - frontend
+      - backend
+    depends_on:
+      app:
+        condition: service_healthy
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 128m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  frontend:
+  backend:
+    internal: true
+
+volumes:
+  data:
